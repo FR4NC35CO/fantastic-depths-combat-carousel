@@ -341,16 +341,16 @@ export class CombatCarousel {
       html += `
       <div class="carousel-controls right">
         <div class="controls-column">
-          <button type="button" data-action="roll-all" data-tooltip="${game.i18n.localize('FDCC.Controls.RollAll')}"${preStartDisabled}>
+          <button type="button" data-action="roll-all" data-tooltip="${game.i18n.localize('FDCC.Controls.RollAll')}">
             <i class="fas fa-dice"></i>
           </button>
           <button type="button" data-action="roll-pcs" class="roll-pcs-btn" data-tooltip="${game.i18n.localize('FDCC.Controls.RollPCs')}" style="${showGMRollPcs}" disabled>
             <i class="fas fa-dice"></i>
           </button>
-          <button type="button" data-action="roll-npc" data-tooltip="${game.i18n.localize('FDCC.Controls.RollNPC')}"${preStartDisabled}>
+          <button type="button" data-action="roll-npc" data-tooltip="${game.i18n.localize('FDCC.Controls.RollNPC')}">
             <i class="fas fa-users"></i>
           </button>
-          <button type="button" data-action="reset-initiative" data-tooltip="${game.i18n.localize('FDCC.Controls.ResetInitiative')}"${preStartDisabled}>
+          <button type="button" data-action="reset-initiative" data-tooltip="${game.i18n.localize('FDCC.Controls.ResetInitiative')}">
             <i class="fas fa-rotate-left"></i>
           </button>
         </div>
@@ -677,10 +677,11 @@ export class CombatCarousel {
     if (startBtn) startBtn.style.display = started ? 'none' : '';
     if (endBtn) endBtn.style.display = started ? '' : 'none';
 
-    // Turn/round/initiative controls only apply after combat has begun.
+    // Turn/round navigation only applies after combat has begun. Roll/reset
+    // buttons stay enabled pre-start: initiative is rolled during round 0
+    // before the combat starts.
     const preStartActions = [
-      'previous-turn', 'previous-round', 'next-turn', 'next-round',
-      'roll-all', 'roll-npc', 'reset-initiative'
+      'previous-turn', 'previous-round', 'next-turn', 'next-round'
     ];
     for (const action of preStartActions) {
       const btn = this.element?.querySelector(`[data-action="${action}"]`);
@@ -773,7 +774,6 @@ export class CombatCarousel {
         else if (action === 'next-round') this.combat.nextRound();
         break;
       case 'roll-all':
-        if (!this.combat.started) return;
         // Block roll-all in hold mode from round 2+
         {
           let nextRound = 'reset';
@@ -810,7 +810,6 @@ export class CombatCarousel {
         }
         break;
       case 'roll-npc':
-        if (!this.combat.started) return;
         // Block roll-npc in hold mode from round 2+
         {
           let nextRound = 'reset';
@@ -827,7 +826,6 @@ export class CombatCarousel {
         this._rollNPCInitiative();
         break;
       case 'roll-pcs':
-        if (!this.combat.started) return;
         // Block roll-pcs in hold mode from round 2+
         {
           let nextRound = 'reset';
@@ -844,7 +842,6 @@ export class CombatCarousel {
         this._rollPlayerInitiative();
         break;
       case 'reset-initiative':
-        if (!this.combat.started) return;
         Promise.all(
           this.combat.combatants.map(c => c.update({ initiative: null }))
         ).then(async () => {
@@ -1027,11 +1024,11 @@ export class CombatCarousel {
     // _resetPendingIds: combatants whose action was reset this round but not yet re-chosen
     return this.combat.combatants.some(c => {
       if (!c.actor) return false;
+      if (this._resetPendingIds?.has(c.id)) return true;
       if (c.getFlag('fantastic-depths-combat-carousel', 'choseNothing')) return false;
       // Combatants waiting for next round legitimately have no action — they
       // must not block the active highlight for the round in progress.
       if (c.getFlag('fantastic-depths-combat-carousel', 'waitingForRound')) return false;
-      if (this._resetPendingIds?.has(c.id)) return true;
       const action = c.actor.system?.combat?.declaredAction;
       return !action || action === 'nothing';
     });
@@ -1043,8 +1040,8 @@ export class CombatCarousel {
     return this.combat.combatants.some(c => {
       if (!c.actor) return false;
       if (c.token?.disposition !== CONST.TOKEN_DISPOSITIONS.HOSTILE) return false;
-      if (c.getFlag('fantastic-depths-combat-carousel', 'choseNothing')) return false;
       if (this._resetPendingIds?.has(c.id)) return true;
+      if (c.getFlag('fantastic-depths-combat-carousel', 'choseNothing')) return false;
       const action = c.actor.system?.combat?.declaredAction;
       return !action || action === 'nothing';
     });
@@ -1063,8 +1060,8 @@ export class CombatCarousel {
     const blocking = [];
     const result = friendlies.some(c => {
       if (!c.actor) return false;
-      if (c.getFlag('fantastic-depths-combat-carousel', 'choseNothing')) return false;
       if (this._resetPendingIds?.has(c.id)) return true;
+      if (c.getFlag('fantastic-depths-combat-carousel', 'choseNothing')) return false;
       const action = c.actor.system?.combat?.declaredAction;
       // Exclude combatants waiting for next round - their "nothing" action shouldn't block the carousel
       if (c.getFlag('fantastic-depths-combat-carousel', 'waitingForRound')) return false;
@@ -1236,11 +1233,6 @@ export class CombatCarousel {
   _updateRollPCsButton() {
     const btn = this.element?.querySelector('[data-action="roll-pcs"]');
     if (!btn) return;
-    if (!this.combat?.started) {
-      btn.disabled = true;
-      btn.classList.remove('roll-pcs-ready');
-      return;
-    }
     // In hold mode from round 2+: block rolling initiative (keep previous round values)
     // Round 0/1: allow normal initiative rolling
     let nextRound = 'reset';
@@ -1263,12 +1255,9 @@ export class CombatCarousel {
     const anyPending = (this._resetPendingIds?.size ?? 0) > 0;
     const initiativeRolled = !anyPending && !hasWaitingPCWithoutInit && this._hasPlayerInitiativeRolled();
     
-    // CRITICAL FIX: In group mode, block roll-pc after round 0 (only allow in first round)
-    const isGroupModeAfterRound0 = this.isGroupMode && this.combat?.round > 0;
-    
-    console.log(`FDCC | _updateRollPCsButton | allActionsChosen=${allActionsChosen} initiativeRolled=${initiativeRolled} isGroupModeAfterRound0=${isGroupModeAfterRound0}`);
-    
-    if (initiativeRolled || isGroupModeAfterRound0) {
+    console.log(`FDCC | _updateRollPCsButton | allActionsChosen=${allActionsChosen} initiativeRolled=${initiativeRolled}`);
+
+    if (initiativeRolled) {
       btn.disabled = true;
       btn.classList.remove('roll-pcs-ready');
     } else if (allActionsChosen) {
@@ -1285,21 +1274,6 @@ export class CombatCarousel {
     const npcBtn = this.element?.querySelector('[data-action="roll-npc"]');
     const allBtn = this.element?.querySelector('[data-action="roll-all"]');
     const gmPcsBtn = this.element?.querySelector('.carousel-controls.right [data-action="roll-pcs"]');
-    if (!this.combat?.started) {
-      if (npcBtn) {
-        npcBtn.disabled = true;
-        npcBtn.classList.remove('roll-npc-ready');
-      }
-      if (allBtn) {
-        allBtn.disabled = true;
-        allBtn.classList.remove('roll-all-ready');
-      }
-      if (gmPcsBtn) {
-        gmPcsBtn.disabled = true;
-        gmPcsBtn.classList.remove('roll-pcs-ready');
-      }
-      return;
-    }
     // In hold mode from round 2+: block rolling initiative - no glow on buttons
     // Round 0/1: allow normal initiative rolling
     let nextRound = 'reset';
@@ -1967,6 +1941,12 @@ export class CombatCarousel {
         if (requireReselect && game.user.isGM && (this.initiativeMode === 'individual' || this.initiativeMode === 'individualChecklist' || this.initiativeMode === 'simpleIndividual' || this.isGroupMode) && (nextRound === 'reroll' || nextRound === 'reset' || nextRound === 'hold')) {
           this._resetPendingIds = new Set(Array.from(this.combat.combatants).map(c => c.id));
           _log(`updateCombat | GM _resetPendingIds (${this._resetPendingIds.size}) | mode=${this.initiativeMode}`);
+          // Clear stale choseNothing flags — in reroll mode FaDe's roundReset never
+          // runs, so the flag survives from the previous round and would wrongly
+          // exempt the combatant (auto-roll fires while it is still pending).
+          for (const c of this.combat.combatants) {
+            if (c.getFlag(MODULE_ID, 'choseNothing')) c.unsetFlag(MODULE_ID, 'choseNothing');
+          }
           // Immediate refresh to show "Seleziona..." (yellow borders) before actor updates propagate
           this.refreshCards();
           // Deferred refresh to catch any late actor updates (1500ms to allow roundReset patch to finish)

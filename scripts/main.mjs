@@ -55,7 +55,7 @@ Hooks.once('ready', () => {
           if (choseNothing) {
               await Promise.all([
               this.setFlag('fantastic-depths-combat-carousel', 'choseNothing', true),
-              this.actor?.update({ 'system.combat.declaredAction': null })
+              this.actor?.update({ 'system.combat.declaredAction': 'nothing' })
             ]);
           } else if (savedAction && savedAction !== 'nothing') {
             await this.actor?.update({ 'system.combat.declaredAction': savedAction });

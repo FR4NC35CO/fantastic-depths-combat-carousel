@@ -654,7 +654,10 @@ export class CombatantCard {
       });
     }
     if (newAction === 'nothing') {
-      await this.combatant.setFlag('fantastic-depths-combat-carousel', 'choseNothing', true);
+      await Promise.all([
+        this.combatant.setFlag('fantastic-depths-combat-carousel', 'choseNothing', true),
+        actor.update({ 'system.combat.declaredAction': 'nothing' })
+      ]);
     } else {
       if (this.combatant.getFlag('fantastic-depths-combat-carousel', 'choseNothing')) {
         await this.combatant.unsetFlag('fantastic-depths-combat-carousel', 'choseNothing');
