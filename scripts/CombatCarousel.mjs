@@ -479,7 +479,7 @@ export class CombatCarousel {
     const hasDuplicates = initiatives.length !== new Set(initiatives).size;
     const hasPendingRerolls = this._pendingTieRerolls.size > 0;
     if (this.initiativeMode === 'individual' || this.initiativeMode === 'individualChecklist' || this.initiativeMode === 'simpleIndividual') {
-      const unstable = !allHaveInit || hasDuplicates || hasPendingRerolls;
+      const unstable = !allHaveInit || hasDuplicates || hasPendingRerolls || !allActionsChosen || this._roundChanging;
       // A fresh round must settle on turn=0. While combat.turn still points at a
       // stale index, showing NO active card beats flashing the wrong one.
       if (this._freshRoundOrder) {
@@ -1028,6 +1028,9 @@ export class CombatCarousel {
     return this.combat.combatants.some(c => {
       if (!c.actor) return false;
       if (c.getFlag('fantastic-depths-combat-carousel', 'choseNothing')) return false;
+      // Combatants waiting for next round legitimately have no action — they
+      // must not block the active highlight for the round in progress.
+      if (c.getFlag('fantastic-depths-combat-carousel', 'waitingForRound')) return false;
       if (this._resetPendingIds?.has(c.id)) return true;
       const action = c.actor.system?.combat?.declaredAction;
       return !action || action === 'nothing';
@@ -1759,6 +1762,21 @@ export class CombatCarousel {
       if (action && action !== 'nothing' && this._resetPendingIds?.has(combatant.id)) {
         this._resetPendingIds.delete(combatant.id);
         _log(`updateActor | ${actor.name} chose ${action} — removed from _resetPendingIds (${this._resetPendingIds.size} remaining)`);
+      }
+      // FaDe only sorts combat.turns at setupTurns (round change / initiative
+      // update) — declaredAction changes never trigger a re-sort, so in hold
+      // mode the order stays stuck on last round's declarations. Re-sort
+      // locally on every client. Mid-round (turn>0) the GM re-points combat.turn
+      // at the same active combatant so the re-sort can't silently activate
+      // someone else; at turn=0 the index must stay put so the NEW first
+      // combatant of the re-sorted order becomes active instead.
+      if (this.combat?.started) {
+        const activeId = this.combat.combatant?.id;
+        this.combat.setupTurns();
+        const newIdx = activeId ? this.combat.turns.findIndex(c => c.id === activeId) : -1;
+        if (game.user.isGM && this.combat.turn > 0 && newIdx >= 0 && newIdx !== this.combat.turn) {
+          this.combat.update({ turn: newIdx });
+        }
       }
       // Always refresh so GM sees players' action changes immediately
       this.refreshCards();
