@@ -336,19 +336,20 @@ export class CombatantCard {
     } else {
       actions = Object.keys(CONFIG.FADE?.CombatManeuvers ?? {});
     }
-    return actions
-      .filter(key => key !== 'nothing')
+    const known = CONFIG.FADE?.CombatManeuvers ?? {};
+    // Keep only keys with a real label: FaDe maneuver keys or module fallbacks.
+    // Imported items may carry localized values (e.g. "niente") instead of keys.
+    return [...new Set(actions)]
+      .filter(key => key !== 'nothing' && (key in known || game.i18n.has(`FDCC.Actions.${key}`)))
       .map(key => {
-        const locKey = `FADE.combat.maneuvers.${key}.name`;
-        const localized = game.i18n.localize(locKey);
-        let label;
-        if (localized !== locKey) {
-          label = localized;
-        } else {
-          // Try module-level fallback translation
-          const fallbackKey = `FDCC.Actions.${key}`;
-          const fallback = game.i18n.localize(fallbackKey);
-          label = fallback !== fallbackKey ? fallback : key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1');
+        // Module translations win so labels follow the module language even
+        // without the FaDe system translation module active.
+        const fallbackKey = `FDCC.Actions.${key}`;
+        let label = game.i18n.has(fallbackKey) ? game.i18n.localize(fallbackKey) : null;
+        if (!label) {
+          const locKey = `FADE.combat.maneuvers.${key}.name`;
+          const localized = game.i18n.localize(locKey);
+          label = localized !== locKey ? localized : key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1');
         }
         return { value: key, label, selected: key === this.declaredAction };
       }).sort((a, b) => a.label.localeCompare(b.label));

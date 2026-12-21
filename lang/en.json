@@ -49,8 +49,32 @@
       "EndCombat": "End Combat"
     },
     "Actions": {
-      "wrestle": "Wrestle",
-      "nothing": "Nothing"
+      "nothing": "Nothing",
+      "attack": "Attack",
+      "concentrate": "Concentrate",
+      "charge": "Charge",
+      "crush": "Crush",
+      "disarm": "Disarm",
+      "dodge": "Dodge",
+      "fire": "Fire/Shoot",
+      "guard": "Guard",
+      "lance": "Lance Attack",
+      "magicItem": "Magic Item",
+      "moveOnly": "Move Only",
+      "multiAttack": "Multi-Attack",
+      "parry": "Parry",
+      "readyWeapon": "Ready Weapon",
+      "retreat": "Retreat",
+      "setSpear": "Set vs Charge",
+      "shove": "Shove",
+      "smash": "Smash",
+      "specialAbility": "Special Ability",
+      "spell": "Cast Spell",
+      "swoop": "Swoop",
+      "throw": "Throw",
+      "unarmed": "Unarmed Combat",
+      "withdrawal": "Withdrawal",
+      "wrestle": "Wrestle"
     },
     "Settings": {
       "PortraitSizeName": "Portrait Size",
@@ -61,6 +85,8 @@
       "ShowHPBarToPlayersHint": "If enabled, players will see HP bars on combatant cards.",
       "ShowActionDropdownName": "Show Action Dropdown",
       "ShowActionDropdownHint": "Show the declared action dropdown on owned combatants.",
+      "ForceActionReselectName": "Require action re-selection each round",
+      "ForceActionReselectHint": "When enabled, declared actions reset each round so players must choose again. When disabled (default), Fantastic Depths sets defaults from equipped weapons (attack/fire), including on later rounds.",
       "DebugModeName": "Enable DEBUG console",
       "DebugModeHint": "Prints detailed information to the browser console (F12). Useful for reporting bugs to the developer."
     }
