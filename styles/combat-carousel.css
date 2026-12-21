@@ -667,6 +667,35 @@
   text-transform: uppercase;
   -webkit-text-stroke: 0.5px #000;
   text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 10px rgba(0, 0, 0, 1), 0 0 20px rgba(0, 0, 0, 0.8);
+  position: relative;
+}
+
+.phase-tooltip {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 6px;
+  background: rgba(10, 10, 15, 0.95);
+  border: 1px solid #555;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-family: monospace;
+  font-size: 11px;
+  font-weight: normal;
+  text-transform: none;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  white-space: pre;
+  text-align: left;
+  color: #ddd;
+  z-index: 100;
+  pointer-events: none;
+}
+
+.phase-label:hover .phase-tooltip {
+  display: block;
 }
 
 .phase-number {
@@ -675,4 +704,28 @@
   color: #2a89ff;
   -webkit-text-stroke: 0.5px #000;
   text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 10px rgba(0, 0, 0, 1), 0 0 20px rgba(0, 0, 0, 0.8);
+}
+
+/* ============ ACTIVE SLOT LABEL (two-phase mode) ============ */
+.card-slot-label {
+  text-align: center;
+  font-size: 13px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #39ff14;
+  -webkit-text-stroke: 0.5px #000;
+  padding: 2px 0;
+  animation: fdcc-slot-glow 1.2s ease-in-out infinite;
+}
+
+@keyframes fdcc-slot-glow {
+  0%, 100% {
+    text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,
+      0 0 6px #39ff14, 0 0 14px #39ff14, 0 0 22px rgba(57, 255, 20, 0.9);
+  }
+  50% {
+    text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000,
+      0 0 2px #39ff14, 0 0 5px #39ff14, 0 0 9px rgba(57, 255, 20, 0.4);
+  }
 }

@@ -588,11 +588,12 @@ Hooks.on('updateCombatant', (combatant, updates) => {
       if (mode === 'individual' || mode === 'individualChecklist') {
         const init = combatant.initiative;
         if (init != null && Number.isInteger(init)) {
-          const items = combatant.actor?.items;
-          const hasSlowEquipped = items?.some(i =>
-            i.type === 'weapon' && i.system?.equipped === true && i.system?.isSlow === true
-          );
-          if (hasSlowEquipped) {
+          // individual: any equipped slow weapon. individualChecklist: FaDe's isSlowed.
+          const isSlow = mode === 'individual'
+            ? combatant.actor?.items?.some(i =>
+                i.type === 'weapon' && i.system?.equipped === true && i.system?.isSlow === true)
+            : combatant.isSlowed;
+          if (isSlow) {
             const slowInit = Math.round(init / 100 * 100) / 100;
             combatant.update({ initiative: slowInit });
             return;

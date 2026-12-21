@@ -55,61 +55,25 @@ const ACTION_PHASE_ORDER = {
   nothing: 99
 };
 
-/**
- * Check if combatant has a slow weapon equipped that matches the declared action.
- * - For 'attack': needs weapon with isSlow=true AND canMelee=true
- * - For 'fire'/'throw': needs weapon with isSlow=true AND canRanged=true
- */
-function hasSlowWeaponForAction(combatant, action) {
-  const items = combatant.actor?.items;
-  if (!items) return false;
-
-  // Find equipped weapons with isSlow=true
-  const equippedWeapons = items.filter(i =>
-    i.type === 'weapon' &&
-    i.system?.equipped === true &&
-    i.system?.isSlow === true
-  );
-
-  if (equippedWeapons.length === 0) return false;
-
-  // Check based on action type
-  if (action === 'attack') {
-    // For attack: need weapon with canMelee=true
-    return equippedWeapons.some(w => w.system?.canMelee === true);
-  } else if (action === 'fire' || action === 'throw') {
-    // For fire/throw: need weapon with canRanged=true
-    return equippedWeapons.some(w => w.system?.canRanged === true);
-  }
-
-  return false;
-}
-
 function getActionPhase(combatant, initiativeMode) {
   const action = combatant.actor?.system?.combat?.declaredAction;
 
   // individual mode: no declared actions, check if any slow weapon is equipped
   if (initiativeMode === 'individual') {
-    const items = combatant.actor?.items;
-    if (items) {
-      const hasSlowEquipped = items.some(i =>
-        i.type === 'weapon' &&
-        i.system?.equipped === true &&
-        i.system?.isSlow === true
-      );
-      if (hasSlowEquipped) return ACTION_PHASE_ORDER.slow;
-    }
-    return 99; // No action = nothing phase
+    const hasSlowEquipped = combatant.actor?.items?.some(i =>
+      i.type === 'weapon' &&
+      i.system?.equipped === true &&
+      i.system?.isSlow === true
+    );
+    return hasSlowEquipped ? ACTION_PHASE_ORDER.slow : 99;
   }
 
   if (!action) return 99;
 
-  // AdvancedGroup and individualChecklist modes: check for slow weapons on attack/fire/throw actions
-  if ((initiativeMode === 'advancedGroup' || initiativeMode === 'individualChecklist') && (action === 'attack' || action === 'fire' || action === 'throw')) {
-    // Check if combatant has a slow weapon equipped that matches the action type
-    if (hasSlowWeaponForAction(combatant, action)) {
-      return ACTION_PHASE_ORDER.slow; // 6 - acts after normal melee
-    }
+  // AdvancedGroup and individualChecklist: FaDe's isSlowed (melee/missile declared
+  // action + first equipped weapon isSlow) sends the combatant after normal melee
+  if ((initiativeMode === 'advancedGroup' || initiativeMode === 'individualChecklist') && combatant.isSlowed) {
+    return ACTION_PHASE_ORDER.slow;
   }
 
   return ACTION_PHASE_ORDER[action] ?? 99;
@@ -278,11 +242,18 @@ export class CombatCarousel {
     if (!turns || !turns.length) return 1;
     const combatant = turns[turnIdx];
     if (!combatant) return 1;
-    let count = 0;
-    for (let i = 0; i <= turnIdx; i++) {
-      if (turns[i].id === combatant.id) count++;
+    const occurrences = turns.filter(c => c.id === combatant.id).length;
+    if (occurrences > 1) {
+      // Dual-slot combatants (canMove + slower action): 1st slot = movement, 2nd = action
+      let count = 0;
+      for (let i = 0; i <= turnIdx; i++) {
+        if (turns[i].id === combatant.id) count++;
+      }
+      return count;
     }
-    return count;
+    // Single slot: belongs to the swifter half only if the combatant met
+    // FaDe's phase-1 criteria (canMove maneuver, swifter action, or unrolled).
+    return (combatant.canMove === true || combatant.isSwifterAction === true || combatant.initiative == null) ? 1 : 2;
   }
 
   /**
@@ -346,17 +317,16 @@ export class CombatCarousel {
         <i class="fas fa-circle-info round-info-icon round-mode-icon" data-tooltip="${nextRoundTooltip}"></i>
       </span>
       <span class="round-number">${this.combat.round ?? 0}</span>
-      ${phase ? `<span class="phase-label">${game.i18n.localize('FDCC.Phase')}</span><span class="phase-number">${phase}</span>` : ''}
+      ${phase ? `<span class="phase-label">${game.i18n.localize('FDCC.Phase')}<i class="fas fa-circle-info round-info-icon"></i><div class="phase-tooltip">${this._getPhaseTooltip()}</div></span><span class="phase-number">${phase}</span>` : ''}
     </div>`;
 
     if (isGM) {
-      const preStartDisabled = this.combat.started ? '' : ' disabled';
       html += `
       <div class="carousel-controls left">
-        <button type="button" data-action="previous-turn" data-tooltip="${game.i18n.localize('FDCC.Controls.PrevTurn')}"${preStartDisabled}>
+        <button type="button" data-action="previous-turn" data-tooltip="${game.i18n.localize('FDCC.Controls.PrevTurn')}">
           <i class="fas fa-backward-step"></i>
         </button>
-        <button type="button" data-action="previous-round" data-tooltip="${game.i18n.localize('FDCC.Controls.PrevRound')}"${preStartDisabled}>
+        <button type="button" data-action="previous-round" data-tooltip="${game.i18n.localize('FDCC.Controls.PrevRound')}">
           <i class="fas fa-backward"></i>
         </button>
       </div>`;
@@ -366,28 +336,27 @@ export class CombatCarousel {
 
     if (isGM) {
       const showGMRollPcs = this.isGroupMode ? '' : 'display:none';
-      const preStartDisabled = this.combat.started ? '' : ' disabled';
       html += `
       <div class="carousel-controls right">
         <div class="controls-column">
-          <button type="button" data-action="roll-all" data-tooltip="${game.i18n.localize('FDCC.Controls.RollAll')}"${preStartDisabled}>
+          <button type="button" data-action="roll-all" data-tooltip="${game.i18n.localize('FDCC.Controls.RollAll')}">
             <i class="fas fa-dice"></i>
           </button>
           <button type="button" data-action="roll-pcs" class="roll-pcs-btn" data-tooltip="${game.i18n.localize('FDCC.Controls.RollPCs')}" style="${showGMRollPcs}" disabled>
             <i class="fas fa-dice"></i>
           </button>
-          <button type="button" data-action="roll-npc" data-tooltip="${game.i18n.localize('FDCC.Controls.RollNPC')}"${preStartDisabled}>
+          <button type="button" data-action="roll-npc" data-tooltip="${game.i18n.localize('FDCC.Controls.RollNPC')}">
             <i class="fas fa-users"></i>
           </button>
-          <button type="button" data-action="reset-initiative" data-tooltip="${game.i18n.localize('FDCC.Controls.ResetInitiative')}"${preStartDisabled}>
+          <button type="button" data-action="reset-initiative" data-tooltip="${game.i18n.localize('FDCC.Controls.ResetInitiative')}">
             <i class="fas fa-rotate-left"></i>
           </button>
         </div>
         <div class="controls-column">
-          <button type="button" data-action="next-turn" data-tooltip="${game.i18n.localize('FDCC.Controls.NextTurn')}"${preStartDisabled}>
+          <button type="button" data-action="next-turn" data-tooltip="${game.i18n.localize('FDCC.Controls.NextTurn')}">
             <i class="fas fa-forward-step"></i>
           </button>
-          <button type="button" data-action="next-round" data-tooltip="${game.i18n.localize('FDCC.Controls.NextRound')}"${preStartDisabled}>
+          <button type="button" data-action="next-round" data-tooltip="${game.i18n.localize('FDCC.Controls.NextRound')}">
             <i class="fas fa-forward"></i>
           </button>
           <button type="button" data-action="start-combat" data-tooltip="${game.i18n.localize('FDCC.Controls.StartCombat')}" style="${this.combat.started ? 'display:none' : ''}">
@@ -423,6 +392,25 @@ export class CombatCarousel {
     return mode;
   }
 
+  _getPhaseTooltip() {
+    const isIT = game.i18n.lang === 'it';
+    return isIT
+      ? `FASE 1 'veloce'      FASE 2 'lenta'\n` +
+        `├─ prepara arma      ├─ lancia incantesimo\n` +
+        `├─ morale            ├─ mischia (attacco ecc.)\n` +
+        `├─ movimento         └─ speciale finale\n` +
+        `├─ tiro/lancio          (niente, concentrazione)\n` +
+        `└─ oggetto magico\n` +
+        `\nAzione 'lenta' ma puoi muoverti:\nFASE 1 = movimento · FASE 2 = azione`
+      : `PHASE 1 'swift'       PHASE 2 'slow'\n` +
+        `├─ ready weapon       ├─ cast spell\n` +
+        `├─ morale             ├─ melee (attack etc.)\n` +
+        `├─ movement           └─ special end\n` +
+        `├─ missile               (nothing, concentrate)\n` +
+        `└─ magic item\n` +
+        `\nSlow action but you can move:\nPHASE 1 = movement · PHASE 2 = action`;
+  }
+
   _getNextRoundTooltip() {
     const isIT = game.i18n.lang === 'it';
     let value = 'reset';
@@ -450,17 +438,7 @@ export class CombatCarousel {
     this.cards = [];
 
     const combatants = this.sortedCombatants;
-    const allHaveInit = !this.combat.combatants.some(c => c.initiative == null);
-    const allActionsChosen = !this._hasUnselectedActions();
-    const initiatives = this.combat.combatants.map(c => c.initiative).filter(i => i != null);
-    const hasDuplicates = initiatives.length !== new Set(initiatives).size;
-    const hasPendingRerolls = this._pendingTieRerolls.size > 0;
-    let suppressActive = false;
-    if (this.initiativeMode === 'individual' || this.initiativeMode === 'individualChecklist' || this.initiativeMode === 'simpleIndividual') {
-      suppressActive = !allHaveInit || hasDuplicates || hasPendingRerolls;
-    } else if (this.isGroupMode) {
-      suppressActive = !allHaveInit || !allActionsChosen;
-    }
+    const suppressActive = this._shouldSuppressActive();
     const useInternalIdx = this.isGroupMode && this.combat.started && !suppressActive;
     const currentId = useInternalIdx
       ? (combatants[this._sortedTurnIdx]?.id ?? null)
@@ -499,7 +477,18 @@ export class CombatCarousel {
     const hasDuplicates = initiatives.length !== new Set(initiatives).size;
     const hasPendingRerolls = this._pendingTieRerolls.size > 0;
     if (this.initiativeMode === 'individual' || this.initiativeMode === 'individualChecklist' || this.initiativeMode === 'simpleIndividual') {
-      return !allHaveInit || hasDuplicates || hasPendingRerolls;
+      const unstable = !allHaveInit || hasDuplicates || hasPendingRerolls;
+      // A fresh round must settle on turn=0. While combat.turn still points at a
+      // stale index, showing NO active card beats flashing the wrong one.
+      if (this._freshRoundOrder) {
+        if (unstable) { this._freshRoundSawClear = true; return true; }
+        // Old initiatives still in place — the reroll clear hasn't landed yet.
+        if (!this._freshRoundSawClear) return true;
+        // Post-roll: suppress until combat.turn settles on index 0.
+        if (this.combat.turn === 0) this._freshRoundOrder = false;
+        else return true;
+      }
+      return unstable;
     }
     if (this.isGroupMode) {
       return !allHaveInit || !allActionsChosen;
@@ -686,16 +675,14 @@ export class CombatCarousel {
     if (startBtn) startBtn.style.display = started ? 'none' : '';
     if (endBtn) endBtn.style.display = started ? '' : 'none';
 
-    // Turn/round/initiative controls only apply after combat has begun.
+    // Turn/round controls only apply after combat has begun.
     const preStartActions = [
-      'previous-turn', 'previous-round', 'next-turn', 'next-round',
-      'roll-all', 'roll-npc', 'reset-initiative'
+      'previous-turn', 'previous-round', 'next-turn', 'next-round'
     ];
     for (const action of preStartActions) {
       const btn = this.element?.querySelector(`[data-action="${action}"]`);
       if (!btn) continue;
       btn.disabled = !started;
-      if (!started) btn.classList.remove('roll-all-ready', 'roll-npc-ready');
     }
   }
 
@@ -782,7 +769,6 @@ export class CombatCarousel {
         else if (action === 'next-round') this.combat.nextRound();
         break;
       case 'roll-all':
-        if (!this.combat.started) return;
         // Block roll-all in hold mode from round 2+
         {
           let nextRound = 'reset';
@@ -819,7 +805,6 @@ export class CombatCarousel {
         }
         break;
       case 'roll-npc':
-        if (!this.combat.started) return;
         // Block roll-npc in hold mode from round 2+
         {
           let nextRound = 'reset';
@@ -836,7 +821,6 @@ export class CombatCarousel {
         this._rollNPCInitiative();
         break;
       case 'roll-pcs':
-        if (!this.combat.started) return;
         // Block roll-pcs in hold mode from round 2+
         {
           let nextRound = 'reset';
@@ -853,12 +837,27 @@ export class CombatCarousel {
         this._rollPlayerInitiative();
         break;
       case 'reset-initiative':
-        if (!this.combat.started) return;
         Promise.all(
           this.combat.combatants.map(c => c.update({ initiative: null }))
         ).then(() => this.refreshCards());
         break;
       case 'start-combat':
+        if ((this._pendingTieRerolls?.size ?? 0) > 0) {
+          ui.notifications.warn(game.i18n.localize('FDCC.WarnTiesMustBeResolved'));
+          return;
+        }
+        if (this._hasUnselectedActions() && !this._hasInitiativeRolled()) {
+          ui.notifications.warn(game.i18n.localize('FDCC.WarnActionsAndInitiative'));
+          return;
+        }
+        if (this._hasUnselectedActions()) {
+          ui.notifications.warn(game.i18n.localize('FDCC.WarnActionsNotSelected'));
+          return;
+        }
+        if (!this._hasInitiativeRolled()) {
+          ui.notifications.warn(game.i18n.localize('FDCC.WarnNoInitiative'));
+          return;
+        }
         this._startCombatPreservingActions();
         break;
       case 'end-combat':
@@ -1079,8 +1078,9 @@ export class CombatCarousel {
   _hasPlayerInitiativeRolled() {
     return this.combat.combatants.some(c => {
       if (!c.actor) return false;
-      if (!c.actor.hasPlayerOwner) return false;
-      return c.initiative != null;
+      const isPlayerSide = c.actor.hasPlayerOwner ||
+        c.token?.disposition !== CONST.TOKEN_DISPOSITIONS.HOSTILE;
+      return isPlayerSide && c.initiative != null;
     });
   }
 
@@ -1198,9 +1198,12 @@ export class CombatCarousel {
           game.socket.emit(`module.fantastic-depths-combat-carousel`, payload);
       }
     } else {
-      // Individual mode: each PC owned by a player rolls separately
+      // Individual mode: each player-side combatant rolls separately.
+      // "Player-side" = player-owned OR non-hostile disposition, so GM-run PCs
+      // and friendly/neutral allies still get rolled when nobody owns them.
       const pcIds = this.combat.combatants
-        .filter(c => c.actor?.hasPlayerOwner && c.initiative == null)
+        .filter(c => c.actor && c.initiative == null &&
+          (c.actor.hasPlayerOwner || c.token?.disposition !== CONST.TOKEN_DISPOSITIONS.HOSTILE))
         .map(c => c.id);
       if (pcIds.length === 0) return;
       const rolls = [];
@@ -1227,17 +1230,12 @@ export class CombatCarousel {
   _updateRollPCsButton() {
     const btn = this.element?.querySelector('[data-action="roll-pcs"]');
     if (!btn) return;
-    if (!this.combat?.started) {
-      btn.disabled = true;
-      btn.classList.remove('roll-pcs-ready');
-      return;
-    }
     // In hold mode from round 2+: block rolling initiative (keep previous round values)
     // Round 0/1: allow normal initiative rolling
     let nextRound = 'reset';
     try { nextRound = game.settings.get(game.system.id, 'nextRound') ?? 'reset'; } catch(e) {}
     const hasWaitingPCWithoutInit = this.combat.combatants.some(c =>
-      c.actor?.hasPlayerOwner &&
+      c.actor && (c.actor.hasPlayerOwner || c.token?.disposition !== CONST.TOKEN_DISPOSITIONS.HOSTILE) &&
       c.getFlag('fantastic-depths-combat-carousel', 'waitingForRound') &&
       c.initiative == null
     );
@@ -1276,21 +1274,6 @@ export class CombatCarousel {
     const npcBtn = this.element?.querySelector('[data-action="roll-npc"]');
     const allBtn = this.element?.querySelector('[data-action="roll-all"]');
     const gmPcsBtn = this.element?.querySelector('.carousel-controls.right [data-action="roll-pcs"]');
-    if (!this.combat?.started) {
-      if (npcBtn) {
-        npcBtn.disabled = true;
-        npcBtn.classList.remove('roll-npc-ready');
-      }
-      if (allBtn) {
-        allBtn.disabled = true;
-        allBtn.classList.remove('roll-all-ready');
-      }
-      if (gmPcsBtn) {
-        gmPcsBtn.disabled = true;
-        gmPcsBtn.classList.remove('roll-pcs-ready');
-      }
-      return;
-    }
     // In hold mode from round 2+: block rolling initiative - no glow on buttons
     // Round 0/1: allow normal initiative rolling
     let nextRound = 'reset';
@@ -1357,9 +1340,21 @@ export class CombatCarousel {
   _updateStartCombatButton() {
     const btn = this.element?.querySelector('[data-action="start-combat"]');
     if (!btn) return;
-    // Start is only shown before combat begins; keep it enabled whenever visible.
-    btn.disabled = false;
-    btn.classList.toggle('start-combat-ready', !this.combat.started);
+    const allActionsChosen = !this._hasUnselectedActions();
+    const allInitiative = this._allInitiativeRolled();
+    const hasTies = (this._pendingTieRerolls?.size ?? 0) > 0;
+    const ready = allActionsChosen && allInitiative && !hasTies && !this.combat.started;
+    if (ready) {
+      btn.disabled = false;
+      btn.classList.add('start-combat-ready');
+    } else if (hasTies) {
+      // Keep clickable so the ties warning can be shown, but not visually ready
+      btn.disabled = false;
+      btn.classList.remove('start-combat-ready');
+    } else {
+      btn.disabled = true;
+      btn.classList.remove('start-combat-ready');
+    }
   }
 
   _nextTurn() {
@@ -1529,12 +1524,12 @@ export class CombatCarousel {
     if (this.initiativeMode === 'individual' || this.initiativeMode === 'individualChecklist') {
       const slowUpdates = [];
       for (const combatant of this.combat.combatants) {
-        const items = combatant.actor?.items;
-        if (!items) continue;
-        const hasSlowEquipped = items.some(i =>
-          i.type === 'weapon' && i.system?.equipped === true && i.system?.isSlow === true
-        );
-        if (!hasSlowEquipped) continue;
+        // individual: no declared actions, any equipped slow weapon counts.
+        // individualChecklist: use FaDe's isSlowed (declared melee/missile + slow weapon).
+        const isSlow = this.initiativeMode === 'individual'
+          ? combatant.actor?.items?.some(i => i.type === 'weapon' && i.system?.equipped === true && i.system?.isSlow === true)
+          : combatant.isSlowed;
+        if (!isSlow) continue;
         const rawInit = combatant.initiative;
         if (rawInit == null) continue;
         // Only correct if the value is currently a full integer (i.e. rollAll wrote it without slow rule)
@@ -1553,31 +1548,14 @@ export class CombatCarousel {
     // Fix turn order after rollAll: FaDe's _activateCombatant may set combat.turn to the wrong combatant.
     // Delay to let FaDe finish, then correct to highest initiative.
     if (this.initiativeMode === 'individual' || this.initiativeMode === 'individualChecklist' || this.initiativeMode === 'simpleIndividual') {
-      setTimeout(() => {
-        const initiatives = this.combat.combatants.map(c => c.initiative).filter(i => i != null);
-        const allRolled = initiatives.length === this.combat.combatants.size;
-        const integerInits = initiatives.filter(i => Number.isInteger(i));
-        const hasDuplicates = integerInits.length !== new Set(integerInits).size;
-        if (allRolled && !hasDuplicates && this._pendingTieRerolls.size === 0) {
-          // If any combatant joined mid-round and is waiting for the next round, do not reset the turn here.
-          const hasWaiting = this.combat.combatants.some(c =>
-            c.getFlag('fantastic-depths-combat-carousel', 'waitingForRound')
-          );
-          if (hasWaiting) { _log(`_autoRollIfReady | post-rollAll fix skipped — waitingForRound present`); return; }
-          // Use highest raw initiative, NOT sortedCombatants[0] which applies action-phase sort
-          const first = Array.from(this.combat.combatants).reduce((best, c) =>
-            (c.initiative != null && (best == null || c.initiative > best.initiative)) ? c : best, null);
-          if (first) {
-            const turnIdx = this.combat.turns.findIndex(c => c.id === first.id);
-            _log(`_autoRollIfReady | post-rollAll fix | first=${first.name} turnIdx=${turnIdx} currentTurn=${this.combat.turn}`);
-            if (turnIdx >= 0 && turnIdx !== this.combat.turn) this.combat.update({ turn: turnIdx });
-          }
-        }
-      }, 300);
+      // _fixTurnToHighestInit aligns combat.turn to combat.turns[0], which already
+      // respects FaDe's phase-then-initiative order (highest raw initiative alone
+      // would break checklist ordering, e.g. a movement action beating a higher roll).
+      setTimeout(() => this._fixTurnToHighestInit(), 300);
     }
   }
 
-  _fixTurnToHighestInit() {
+  async _fixTurnToHighestInit() {
     if (!game.user.isGM) return;
     if (this.initiativeMode !== 'individual' && this.initiativeMode !== 'individualChecklist' && this.initiativeMode !== 'simpleIndividual') return;
     if (!this.combat.started) return;
@@ -1605,7 +1583,7 @@ export class CombatCarousel {
     // Always update turn if the current active combatant is not the first in combat.turns
     const currentActiveId = this.combat.combatant?.id;
     if (first.id !== currentActiveId && this.combat.turn !== 0) {
-      this.combat.update({ turn: 0 });
+      await this.combat.update({ turn: 0 });
     }
   }
 
@@ -1782,7 +1760,7 @@ export class CombatCarousel {
       // Re-apply the canvas selection after the batch of updates settles.
       if (changes?.initiative !== undefined) {
         if (this._initiativeChangeTimeout) clearTimeout(this._initiativeChangeTimeout);
-          this._initiativeChangeTimeout = setTimeout(() => {
+          this._initiativeChangeTimeout = setTimeout(async () => {
           this._initiativeChangeTimeout = null;
           const active = this.isGroupMode ? this.sortedCombatants?.[this._sortedTurnIdx] : this.combat.combatant;
           console.log(`FDCC | TOKEN DEBUG | initiative batch settled | active=${active?.name ?? '?'} | refreshing cards & re-selecting token`);
@@ -1809,6 +1787,9 @@ export class CombatCarousel {
             }
             console.log(`FDCC | TOKEN DEBUG | initiative changed with waitingForRound — skipping auto token selection`);
           } else {
+            // Fix combat.turn BEFORE re-selecting/refreshing so the carousel never
+            // flashes the previous round's last active combatant.
+            await this._fixTurnToHighestInit();
             this._selectActiveToken();
             this._guardTokenSelection(1000);
           }
@@ -1897,6 +1878,15 @@ export class CombatCarousel {
         try { nextRound = game.settings.get(game.system.id, 'nextRound') ?? 'reset'; } catch(e) {}
         const requireReselect = forceActionReselect();
         _log(`══ ROUND ${updates.round} ══ | mode=${this.initiativeMode} | nextRound=${nextRound} | isGM=${game.user.isGM} | forceActionReselect=${requireReselect}`);
+        // Suppress the active highlight until the new order settles on turn=0,
+        // so the carousel never flashes the previous round's last active card.
+        // Only for reroll mode — reset/hold keep the order, so nothing can be stale.
+        if (nextRound === 'reroll' && (this.initiativeMode === 'individual' || this.initiativeMode === 'individualChecklist' || this.initiativeMode === 'simpleIndividual')) {
+          this._freshRoundOrder = true;
+          this._freshRoundSawClear = false;
+          clearTimeout(this._freshRoundOrderTimeout);
+          this._freshRoundOrderTimeout = setTimeout(() => { this._freshRoundOrder = false; }, 5000);
+        }
         this._pendingTieRerolls.clear();
         this._npcActions.clear(); // Clear shadow state from previous round
         this._autoRolledRound = null;

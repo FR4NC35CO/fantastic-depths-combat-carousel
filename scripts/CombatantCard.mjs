@@ -103,53 +103,21 @@ export class CombatantCard {
 
   /**
    * Check if combatant is using a slow weapon.
-   * Returns true only if:
-   * - initiativeMode is 'advancedGroup', 'individualChecklist', or 'individual'
-   * - declared action is 'attack', 'fire', or 'throw' (for advancedGroup/individualChecklist)
-   *   OR any slow weapon is equipped (for individual mode without declared actions)
-   * - equipped weapon has isSlow=true AND canMelee (for attack) or canRanged (for fire/throw)
+   * - 'individual' mode (no declared actions): any equipped weapon with isSlow=true
+   * - modes with declared actions: defers to FaDe's combatant.isSlowed
+   *   (declared action in melee/missile phase + first equipped weapon isSlow)
    */
   get isSlow() {
     const carousel = ui.combatCarousel;
     if (!carousel) return false;
     const mode = carousel.initiativeMode;
-    // For advancedGroup and individualChecklist: check declared action
-    if (mode === 'group' || mode === 'advancedGroup' || mode === 'individualChecklist') {
-      const action = this.actor?.system?.combat?.declaredAction;
-      if (action !== 'attack' && action !== 'fire' && action !== 'throw') return false;
-    }
-    // For individual mode: no declared actions, check if any slow weapon is equipped
-    else if (mode !== 'individual') {
-      return false;
-    }
-
-    // Find equipped weapons with isSlow=true
-    const items = this.actor?.items;
-    if (!items) return false;
-
-    const equippedSlowWeapons = items.filter(i =>
-      i.type === 'weapon' &&
-      i.system?.equipped === true &&
-      i.system?.isSlow === true
-    );
-
-    if (equippedSlowWeapons.length === 0) return false;
-
-    // For individual mode: any slow weapon equipped makes the combatant slow
     if (mode === 'individual') {
-      return true;
+      return !!this.actor?.items?.some(i =>
+        i.type === 'weapon' && i.system?.equipped === true && i.system?.isSlow === true);
     }
-
-    // For advancedGroup and individualChecklist: check based on declared action type
-    const action = this.actor?.system?.combat?.declaredAction;
-    if (action === 'attack') {
-      // For attack: need weapon with canMelee=true
-      return equippedSlowWeapons.some(w => w.system?.canMelee === true);
-    } else if (action === 'fire' || action === 'throw') {
-      // For fire/throw: need weapon with canRanged=true
-      return equippedSlowWeapons.some(w => w.system?.canRanged === true);
+    if (mode === 'group' || mode === 'advancedGroup' || mode === 'individualChecklist') {
+      return this.combatant.isSlowed === true;
     }
-
     return false;
   }
 
@@ -219,6 +187,33 @@ export class CombatantCard {
 
   get isPendingReset() {
     return ui.combatCarousel?._resetPendingIds?.has(this.combatant.id) ?? false;
+  }
+
+  /**
+   * In advancedGroup (two-phase) mode, describes what the active combatant's current
+   * slot is for: a dual-slot combatant's first slot is their movement step
+   * (FaDe CombatPhases.immortal puts canMove combatants in the swifter half),
+   * the second slot is their declared action. Single-slot combatants only act.
+   * Returns null when not applicable (not active, not started, no label).
+   */
+  get slotLabel() {
+    const carousel = ui.combatCarousel;
+    const combat = this.combat ?? game.combat;
+    if (!this.isActive || carousel?.initiativeMode !== 'advancedGroup' || !combat?.started) return null;
+    const turns = combat.turns ?? [];
+    const turnIdx = combat.turn ?? 0;
+    if (turns[turnIdx]?.id !== this.combatant.id) return null;
+    if (turns.filter(c => c.id === this.combatant.id).length > 1
+      && carousel._getPhaseForTurn(turnIdx) === 1) {
+      return game.i18n.localize('FDCC.Movement');
+    }
+    const action = this.declaredAction;
+    if (!action) return null;
+    const locKey = `FDCC.Actions.${action}`;
+    if (game.i18n.has(locKey)) return game.i18n.localize(locKey);
+    const fadeKey = `FADE.combat.maneuvers.${action}.name`;
+    const loc = game.i18n.localize(fadeKey);
+    return loc !== fadeKey ? loc : null;
   }
 
   get hasActionChosen() {
@@ -407,6 +402,9 @@ export class CombatantCard {
       ${this.isActive && (game.user.isGM || this.isOwned) ? (() => {
         const combat = game.combat;
         const carousel = ui.combatCarousel;
+        // During a round transition the active highlight is about to be suppressed —
+        // don't flash the "waiting" indicator on the outgoing active card.
+        if (carousel?._roundChanging || carousel?._freshRoundOrder) return '';
         const hasInitiative = !combat?.combatants.some(c => c.initiative == null);
         // In simpleIndividual/individual mode: no actions needed, always ready
         const mode = game.settings.get(game.system.id, 'initiativeMode');
@@ -475,6 +473,10 @@ export class CombatantCard {
       <div class="card-hp-bar">
         <div class="hp-fill" style="width: ${hp.percent}%; background-color: ${hp.color};"></div>
       </div>`;
+    }
+
+    if (this.slotLabel) {
+      html += `<div class="card-slot-label">${this.slotLabel}</div>`;
     }
 
     this.element.innerHTML = html;
