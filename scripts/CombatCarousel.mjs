@@ -1928,6 +1928,14 @@ export class CombatCarousel {
           // Immediate refresh to show "Seleziona..." (yellow borders) before socket events clear pending IDs
           this.refreshCards();
           _log(`updateCombat | non-GM immediate refresh`);
+          // Mirror the GM's deferred release below — without it _roundChanging
+          // stays true on this client forever, permanently suppressing the
+          // active/ready indicator and blocking legit actor update processing.
+          setTimeout(() => {
+            this._roundChanging = false;
+            _log(`updateCombat | non-GM deferred refresh after round change | mode=${this.initiativeMode}`);
+            this.refreshCards();
+          }, 1500);
         }
         // In group mode, reset the carousel active index to the top of the order before refreshing.
         if (this.isGroupMode) {
