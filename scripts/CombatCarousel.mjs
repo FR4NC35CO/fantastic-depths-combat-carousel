@@ -321,12 +321,13 @@ export class CombatCarousel {
     </div>`;
 
     if (isGM) {
+      const preStartDisabled = this.combat.started ? '' : ' disabled';
       html += `
       <div class="carousel-controls left">
-        <button type="button" data-action="previous-turn" data-tooltip="${game.i18n.localize('FDCC.Controls.PrevTurn')}">
+        <button type="button" data-action="previous-turn" data-tooltip="${game.i18n.localize('FDCC.Controls.PrevTurn')}"${preStartDisabled}>
           <i class="fas fa-backward-step"></i>
         </button>
-        <button type="button" data-action="previous-round" data-tooltip="${game.i18n.localize('FDCC.Controls.PrevRound')}">
+        <button type="button" data-action="previous-round" data-tooltip="${game.i18n.localize('FDCC.Controls.PrevRound')}"${preStartDisabled}>
           <i class="fas fa-backward"></i>
         </button>
       </div>`;
@@ -336,27 +337,28 @@ export class CombatCarousel {
 
     if (isGM) {
       const showGMRollPcs = this.isGroupMode ? '' : 'display:none';
+      const preStartDisabled = this.combat.started ? '' : ' disabled';
       html += `
       <div class="carousel-controls right">
         <div class="controls-column">
-          <button type="button" data-action="roll-all" data-tooltip="${game.i18n.localize('FDCC.Controls.RollAll')}">
+          <button type="button" data-action="roll-all" data-tooltip="${game.i18n.localize('FDCC.Controls.RollAll')}"${preStartDisabled}>
             <i class="fas fa-dice"></i>
           </button>
           <button type="button" data-action="roll-pcs" class="roll-pcs-btn" data-tooltip="${game.i18n.localize('FDCC.Controls.RollPCs')}" style="${showGMRollPcs}" disabled>
             <i class="fas fa-dice"></i>
           </button>
-          <button type="button" data-action="roll-npc" data-tooltip="${game.i18n.localize('FDCC.Controls.RollNPC')}">
+          <button type="button" data-action="roll-npc" data-tooltip="${game.i18n.localize('FDCC.Controls.RollNPC')}"${preStartDisabled}>
             <i class="fas fa-users"></i>
           </button>
-          <button type="button" data-action="reset-initiative" data-tooltip="${game.i18n.localize('FDCC.Controls.ResetInitiative')}">
+          <button type="button" data-action="reset-initiative" data-tooltip="${game.i18n.localize('FDCC.Controls.ResetInitiative')}"${preStartDisabled}>
             <i class="fas fa-rotate-left"></i>
           </button>
         </div>
         <div class="controls-column">
-          <button type="button" data-action="next-turn" data-tooltip="${game.i18n.localize('FDCC.Controls.NextTurn')}">
+          <button type="button" data-action="next-turn" data-tooltip="${game.i18n.localize('FDCC.Controls.NextTurn')}"${preStartDisabled}>
             <i class="fas fa-forward-step"></i>
           </button>
-          <button type="button" data-action="next-round" data-tooltip="${game.i18n.localize('FDCC.Controls.NextRound')}">
+          <button type="button" data-action="next-round" data-tooltip="${game.i18n.localize('FDCC.Controls.NextRound')}"${preStartDisabled}>
             <i class="fas fa-forward"></i>
           </button>
           <button type="button" data-action="start-combat" data-tooltip="${game.i18n.localize('FDCC.Controls.StartCombat')}" style="${this.combat.started ? 'display:none' : ''}">
@@ -675,14 +677,16 @@ export class CombatCarousel {
     if (startBtn) startBtn.style.display = started ? 'none' : '';
     if (endBtn) endBtn.style.display = started ? '' : 'none';
 
-    // Turn/round controls only apply after combat has begun.
+    // Turn/round/initiative controls only apply after combat has begun.
     const preStartActions = [
-      'previous-turn', 'previous-round', 'next-turn', 'next-round'
+      'previous-turn', 'previous-round', 'next-turn', 'next-round',
+      'roll-all', 'roll-npc', 'reset-initiative'
     ];
     for (const action of preStartActions) {
       const btn = this.element?.querySelector(`[data-action="${action}"]`);
       if (!btn) continue;
       btn.disabled = !started;
+      if (!started) btn.classList.remove('roll-all-ready', 'roll-npc-ready');
     }
   }
 
@@ -769,6 +773,7 @@ export class CombatCarousel {
         else if (action === 'next-round') this.combat.nextRound();
         break;
       case 'roll-all':
+        if (!this.combat.started) return;
         // Block roll-all in hold mode from round 2+
         {
           let nextRound = 'reset';
@@ -805,6 +810,7 @@ export class CombatCarousel {
         }
         break;
       case 'roll-npc':
+        if (!this.combat.started) return;
         // Block roll-npc in hold mode from round 2+
         {
           let nextRound = 'reset';
@@ -821,6 +827,7 @@ export class CombatCarousel {
         this._rollNPCInitiative();
         break;
       case 'roll-pcs':
+        if (!this.combat.started) return;
         // Block roll-pcs in hold mode from round 2+
         {
           let nextRound = 'reset';
@@ -837,27 +844,12 @@ export class CombatCarousel {
         this._rollPlayerInitiative();
         break;
       case 'reset-initiative':
+        if (!this.combat.started) return;
         Promise.all(
           this.combat.combatants.map(c => c.update({ initiative: null }))
         ).then(() => this.refreshCards());
         break;
       case 'start-combat':
-        if ((this._pendingTieRerolls?.size ?? 0) > 0) {
-          ui.notifications.warn(game.i18n.localize('FDCC.WarnTiesMustBeResolved'));
-          return;
-        }
-        if (this._hasUnselectedActions() && !this._hasInitiativeRolled()) {
-          ui.notifications.warn(game.i18n.localize('FDCC.WarnActionsAndInitiative'));
-          return;
-        }
-        if (this._hasUnselectedActions()) {
-          ui.notifications.warn(game.i18n.localize('FDCC.WarnActionsNotSelected'));
-          return;
-        }
-        if (!this._hasInitiativeRolled()) {
-          ui.notifications.warn(game.i18n.localize('FDCC.WarnNoInitiative'));
-          return;
-        }
         this._startCombatPreservingActions();
         break;
       case 'end-combat':
@@ -1230,6 +1222,11 @@ export class CombatCarousel {
   _updateRollPCsButton() {
     const btn = this.element?.querySelector('[data-action="roll-pcs"]');
     if (!btn) return;
+    if (!this.combat?.started) {
+      btn.disabled = true;
+      btn.classList.remove('roll-pcs-ready');
+      return;
+    }
     // In hold mode from round 2+: block rolling initiative (keep previous round values)
     // Round 0/1: allow normal initiative rolling
     let nextRound = 'reset';
@@ -1274,6 +1271,21 @@ export class CombatCarousel {
     const npcBtn = this.element?.querySelector('[data-action="roll-npc"]');
     const allBtn = this.element?.querySelector('[data-action="roll-all"]');
     const gmPcsBtn = this.element?.querySelector('.carousel-controls.right [data-action="roll-pcs"]');
+    if (!this.combat?.started) {
+      if (npcBtn) {
+        npcBtn.disabled = true;
+        npcBtn.classList.remove('roll-npc-ready');
+      }
+      if (allBtn) {
+        allBtn.disabled = true;
+        allBtn.classList.remove('roll-all-ready');
+      }
+      if (gmPcsBtn) {
+        gmPcsBtn.disabled = true;
+        gmPcsBtn.classList.remove('roll-pcs-ready');
+      }
+      return;
+    }
     // In hold mode from round 2+: block rolling initiative - no glow on buttons
     // Round 0/1: allow normal initiative rolling
     let nextRound = 'reset';
@@ -1340,21 +1352,9 @@ export class CombatCarousel {
   _updateStartCombatButton() {
     const btn = this.element?.querySelector('[data-action="start-combat"]');
     if (!btn) return;
-    const allActionsChosen = !this._hasUnselectedActions();
-    const allInitiative = this._allInitiativeRolled();
-    const hasTies = (this._pendingTieRerolls?.size ?? 0) > 0;
-    const ready = allActionsChosen && allInitiative && !hasTies && !this.combat.started;
-    if (ready) {
-      btn.disabled = false;
-      btn.classList.add('start-combat-ready');
-    } else if (hasTies) {
-      // Keep clickable so the ties warning can be shown, but not visually ready
-      btn.disabled = false;
-      btn.classList.remove('start-combat-ready');
-    } else {
-      btn.disabled = true;
-      btn.classList.remove('start-combat-ready');
-    }
+    // Start is only shown before combat begins; keep it enabled whenever visible.
+    btn.disabled = false;
+    btn.classList.toggle('start-combat-ready', !this.combat.started);
   }
 
   _nextTurn() {

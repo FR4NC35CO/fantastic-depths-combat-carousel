@@ -8,7 +8,7 @@
       "discord": "fr4nc35c0"
     }
   ],
-  "version": "1.3.7",
+  "version": "#{VERSION}#",
   "compatibility": {
     "minimum": "14",
     "verified": "14.368"
@@ -40,10 +40,10 @@
     }
   ],
   "socket": true,
-  "url": "https://github.com/FR4NC35CO/fantastic-depths-combat-carousel",
-  "manifest": "https://github.com/FR4NC35CO/fantastic-depths-combat-carousel/releases/latest/download/module.json",
-  "download": "https://github.com/FR4NC35CO/fantastic-depths-combat-carousel/releases/download/1.3.7/module.zip",
-  "changelog": "https://github.com/FR4NC35CO/fantastic-depths-combat-carousel/releases/tag/1.3.7",
+  "url": "#{URL}#",
+  "manifest": "#{MANIFEST}#",
+  "download": "#{DOWNLOAD}#",
+  "changelog": "#{CHANGELOG}#",
   "license": "MIT",
   "readme": "README.md",
   "bugs": "https://github.com/Forelius/fantastic-depths-combat-carousel/issues"
