@@ -492,8 +492,14 @@ export class CombatantCard {
       let nextRound = 'reset';
       try { nextRound = game.settings.get(game.system.id, 'nextRound') ?? 'reset'; } catch(e) {}
       const isRoundZero = this.combatant.combat?.round === 0;
-      // Auto-roll mode only applies from round 1+ in reroll mode
-      const isAutoRollMode = nextRound === 'reroll' && !isRoundZero;
+      // Manual dice are hidden only when this round's auto-roll was actually
+      // primed by the GM (combat flag set at initiative-clearing/reset/start
+      // time — it propagates to every client with the combat document).
+      // Unprimed rounds (module reload, joiner mid-round, legacy state) keep
+      // the dice visible as a manual fallback: a hidden dice plus a blocked
+      // auto-roll is an unrecoverable dead end for the player.
+      const primedRound = this.combatant.combat?.getFlag(MODULE_ID, 'autoRollPrimedRound');
+      const isAutoRollMode = nextRound === 'reroll' && !isRoundZero && primedRound === this.combatant.combat?.round;
 
       // In simpleIndividual/individual mode: no declared actions needed, always consider "ready"
       const mode = game.settings.get(game.system.id, 'initiativeMode');

@@ -847,7 +847,18 @@ export class CombatCarousel {
         if (!this.combat.started) return;
         Promise.all(
           this.combat.combatants.map(c => c.update({ initiative: null }))
-        ).then(() => this.refreshCards());
+        ).then(async () => {
+          // A manual reset in reroll mode opens a new initiative phase: prime
+          // auto-roll the same way the round-transition clearing does,
+          // otherwise player dice (hidden in auto-roll mode) stay stuck.
+          let nextRound = 'reset';
+          try { nextRound = game.settings.get(game.system.id, 'nextRound') ?? 'reset'; } catch(e) {}
+          if (nextRound === 'reroll' && game.user.isGM) {
+            await this.combat.setFlag(MODULE_ID, 'autoRollPrimedRound', this.combat.round);
+          }
+          this.refreshCards();
+          this._autoRollIfReady();
+        });
         break;
       case 'start-combat':
         this._startCombatPreservingActions();
@@ -1481,27 +1492,27 @@ export class CombatCarousel {
     if (this._autoRolling) return;
     if (this._initiativeClearing) return;
     const currentRound = this.combat.round;
-    if (this._autoRolledRound === currentRound) return;
+    // Allow re-firing within the same round when late joiners still lack
+    // initiative — the _allInitiativeRolled check below gates the roll itself.
+    if (this._autoRolledRound === currentRound && this._allInitiativeRolled()) return;
     let nextRound = 'reset';
     try { nextRound = game.settings.get(game.system.id, 'nextRound') ?? 'reset'; } catch(e) {}
     // In hold mode from round 2+: never auto-roll initiative (initiative already rolled in round 1)
     if (nextRound === 'hold' && this.combat?.round > 1) return;
     if (nextRound !== 'reroll') return;
-    // CRITICAL FIX: Allow auto-roll in reroll mode for new rounds, but block mid-round joins
-    // Don't auto-roll when a single combatant joins mid-round and rolls initiative
-    // But DO allow auto-roll at the start of new rounds in reroll mode (even if turn > 0 from previous round)
     if (this.isIndividualMode) {
-      // Check if this is a new round start (initiative just cleared) vs mid-round combatant join.
-      // A new round start means EVERY combatant has null initiative (initiatives were cleared).
-      // A mid-round join means only the newly added combatant(s) have null initiative.
-      // This applies regardless of combat.turn value (turn 0 is also a valid mid-round state).
-      const hasInitiativeCleared = this.combat.combatants.every(c => c.initiative == null);
-      if (!hasInitiativeCleared) {
-        _log(`_autoRollIfReady | skipping auto-roll - individual mode (mid-round join, not all initiatives cleared)`);
+      // Auto-roll may only fire for rounds whose initiative phase was actually
+      // opened — recorded as a combat flag at clearing/start/reset time.
+      // Testing "every initiative is null" here is racy: any roll that lands
+      // before all actions are chosen (GM card dice, player manual roll)
+      // permanently blocks auto-roll, leaving un-rolled combatants with no
+      // initiative and — their dice being hidden in auto-roll mode — no way out.
+      const primedRound = this.combat.getFlag(MODULE_ID, 'autoRollPrimedRound');
+      if (primedRound !== currentRound) {
+        _log(`_autoRollIfReady | skipping auto-roll - individual mode (round not primed: primed=${primedRound} current=${currentRound})`);
         return;
-      } else {
-        _log(`_autoRollIfReady | allowing auto-roll - individual mode (all initiatives cleared)`);
       }
+      _log(`_autoRollIfReady | allowing auto-roll - individual mode (round ${currentRound} primed)`);
     }
     // In group mode FaDe assigns one initiative per group (not per combatant), so use _hasInitiativeRolled
     const initiativeRolled = this.isGroupMode ? this._hasInitiativeRolled() : this._allInitiativeRolled();
@@ -1959,11 +1970,20 @@ export class CombatCarousel {
         if (shouldClearInitiative && game.user.isGM) {
           // Use _initiativeClearing flag to prevent _autoRollIfReady from firing during clearing
           this._initiativeClearing = true;
+          // Prime auto-roll BEFORE the clearing lands, so the flag (a combat
+          // document field, broadcast to every client) is already in place when
+          // the null initiatives arrive — no client ever renders a "cleared but
+          // unprimed" state, so player dice never flicker back on mid-transition.
+          const primed = nextRound === 'reroll'
+            ? this.combat.setFlag(MODULE_ID, 'autoRollPrimedRound', this.combat.round)
+            : Promise.resolve();
           setTimeout(async () => {
             await Promise.all(Array.from(this.combat.combatants).map(c => c.update({ initiative: null })));
             this._initiativeClearing = false;
+            await primed;
             _log(`updateCombat | cleared initiatives for ${nextRound} | mode=${this.initiativeMode}`);
             this.refreshCards();
+            this._autoRollIfReady();
           }, 300);
         }
       }
@@ -1990,6 +2010,15 @@ export class CombatCarousel {
     await this.combat.startCombat();
     this._sortedTurnIdx = this._getSortedIdxForTurn(this.combat.turn ?? 0);
     if (game.user.isGM) this.combat.setFlag('fantastic-depths-combat-carousel', 'sortedTurnIdx', this._sortedTurnIdx);
+    // In reroll mode, if nobody rolled during the pre-start phase, prime
+    // auto-roll for round 1 — same semantics as the round-transition clearing.
+    if (game.user.isGM) {
+      let nextRound = 'reset';
+      try { nextRound = game.settings.get(game.system.id, 'nextRound') ?? 'reset'; } catch(e) {}
+      if (nextRound === 'reroll' && Array.from(this.combat.combatants).every(c => c.initiative == null)) {
+        await this.combat.setFlag(MODULE_ID, 'autoRollPrimedRound', this.combat.round);
+      }
+    }
     // Wait a tick for FaDe's async reset to finish, then restore
     setTimeout(async () => {
       const restores = [];
